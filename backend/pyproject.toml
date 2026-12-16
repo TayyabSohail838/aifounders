@@ -1,0 +1,25 @@
+[project]
+name = "proofline-api"
+version = "0.1.0"
+description = "Proofline: an idea-validation agent for founders"
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "ddgs>=9.16.1",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

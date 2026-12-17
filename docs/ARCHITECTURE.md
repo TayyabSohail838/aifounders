@@ -19,9 +19,10 @@ flowchart TD
 
     API --> Agent
     S2 -->|search| SE[(Tavily free tier<br/>or DuckDuckGo)]
+    S2 -->|studies| OA[(OpenAlex<br/>research papers, free)]
     S2 -->|HTTP GET, public hosts only| WEB[(Web pages)]
     Agent -->|chat completions| LLM[LLM router]
-    LLM -->|1st| G[Groq free tier<br/>GPT-OSS 120B · Llama 3.3 70B · Qwen3 32B]
+    LLM -->|1st| G[Groq free tier<br/>GPT-OSS 120B · Qwen 3.8 27B · GPT-OSS 20B]
     LLM -->|fallback| GM[Google AI Studio free tier<br/>Gemini 2.5 Flash / Flash-Lite]
     UI -->|voice| W[Groq Whisper<br/>speech to text]
     Agent --> DB[(SQLite<br/>one JSON document per run)]
@@ -32,7 +33,13 @@ flowchart TD
 
 **A fixed pipeline, not a free-roaming agent.** Validation has a known shape, so the agent follows it. Every stage is timed,
 logged to the founder's screen ("What the agent did") and saved; a failed stage can be retried without redoing the others.
-This makes runs reproducible and cheap: about 16 model calls per run.
+This makes runs reproducible and cheap: 16 model calls and about 20,000 tokens per run (measured).
+
+**Research mixes the web and papers.** For niche local markets, web search returns mostly vendors' sales pages,
+which hold no evidence. So each assumption gets three queries (broad data, market-specific, *against*), results
+are taken from every query in turn and ranked by relevance with one page per site, and the two most relevant
+research-paper abstracts from OpenAlex are added. The extraction step may use indirect evidence (a national
+statistic, a nearby market) but must say so and lower its strength.
 
 **Models do language; code does judgment.** Models frame assumptions, write queries, extract quotes, argue and draft the test.
 Code checks quotes, drops citations to evidence that doesn't exist, drops competitor links that weren't in the search

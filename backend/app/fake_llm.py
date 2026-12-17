@@ -32,7 +32,7 @@ QUOTES = [
 def search_results(query: str) -> list[dict]:
     h = hashlib.md5(query.encode()).hexdigest()[:6]
     return [
-        {"url": f"https://example.org/report-{h}-{i}", "title": f"Report {i} on {query[:40]}",
+        {"url": f"https://source{i}.example.org/report-{h}", "title": f"Report {i} on {query[:40]}",
          "snippet": PAGE.split("\n")[1 + i % 4][:200]}
         for i in range(3)
     ]

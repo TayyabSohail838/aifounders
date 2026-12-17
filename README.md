@@ -10,9 +10,10 @@ Built for the **AI Agents for Founders Challenge — HETIC 2026**. Runs only on 
 | | |
 |---|---|
 | Task automated | Desk research and critique of a new startup idea (customer, market, money, delivery) |
-| Time | ≈ 6 h by hand → about 3 min of agent work + about 10 min of founder review ([report](docs/TIME_SAVED.md)) |
+| Time | ≈ 5 h 45 min by hand → about 1.5 min of agent work + about 10 min of founder review ([report](docs/TIME_SAVED.md)) |
 | Human checkpoints | 3: edit assumptions + predict, judge evidence + challenge, decide + set kill criteria ([why](docs/HUMAN_JUDGMENT.md)) |
-| Models | Groq free tier (open-weight GPT-OSS / Llama / Qwen, Whisper), Gemini free tier as backup ([disclosure](docs/AI_DISCLOSURE.md)) |
+| Models | Groq free tier (open-weight GPT-OSS 120B, Qwen, Whisper), Gemini free tier as backup ([disclosure](docs/AI_DISCLOSURE.md)) |
+| Research | DuckDuckGo or Tavily web search + OpenAlex research papers, all free |
 | Cost per run | 0 |
 
 ## How it works
@@ -20,7 +21,7 @@ Built for the **AI Agents for Founders Challenge — HETIC 2026**. Runs only on 
 ```
 idea ─▶ frame (5 riskiest assumptions)
      ─▶ ✋ 1. founder edits assumptions and records a prediction before seeing evidence
-     ─▶ research: search for/against each assumption → read pages → extract quotes → code checks each quote is really on the page
+     ─▶ research: web search for/against each assumption + research papers (OpenAlex) → read → extract quotes → code checks each quote is really on the page
      ─▶ debate: Skeptic, Champion, Customer, Investor (claims must cite evidence ids, otherwise shown as "opinion")
      ─▶ simulate: 6 synthetic customers, 2 rounds (they hear each other), clearly labelled as not evidence
      ─▶ ✋ 2. founder trusts/doubts each piece of evidence, overrules assumptions, answers reviewers, challenges the agent

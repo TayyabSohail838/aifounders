@@ -71,6 +71,8 @@ def test_quote_check_accepts_real_and_rejects_invented():
     assert quote_in_source("“62 percent of owners spend more than four hours a week.”", page)
     assert not quote_in_source("90 percent of owners love spreadsheets and never pay", page)
     assert not quote_in_source("short", page)
+    assert quote_in_source("A survey of 400 shops found... more than four hours a week", page)
+    assert not quote_in_source("A survey of 400 shops found... owners hate every accounting app", page)
 
 
 def test_extract_json_handles_fences_and_prose():
@@ -89,3 +91,12 @@ def test_html_to_text_drops_chrome_and_excerpt_focuses():
     long = "\n".join(["unrelated paragraph about cooking pasta and sauces at home " * 3] * 20
                      + ["bookkeeping hours invoices owners survey " * 3])
     assert "bookkeeping" in best_excerpt(long, "bookkeeping hours owners", 600)
+
+
+def test_excerpt_keeps_long_single_paragraph():
+    # An abstract is one paragraph longer than the budget; it must not vanish.
+    abstract = ("Background sentence about healthcare systems in general. " * 12
+                + "The no-show rate across outpatient clinics was 23 percent in the study. "
+                + "Closing sentence about further research. " * 12)
+    out = best_excerpt(abstract, "no-show rate outpatient clinics", 600)
+    assert "23 percent" in out and 100 < len(out) <= 600

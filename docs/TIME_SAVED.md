@@ -28,13 +28,13 @@ Measured by the app on every run: wall-clock time of each agent stage, plus the 
 
 | | Typical run |
 |---|---|
-| Agent time (framing + research + debate + simulation + verdict) | 2–4 min |
+| Agent time (framing + research + debate + simulation + verdict), measured on live runs | 76–85 s |
 | Founder time at the three checkpoints | 8–15 min |
-| **Total** | **≈ 10–20 min** |
-| **Saved** | **≈ 5 h 25 min per idea (about 95%)** |
+| **Total** | **≈ 10–17 min** |
+| **Saved** | **≈ 5 h 30 min per idea (about 95%)** |
 
-_Update this table with the measured numbers from your own test runs before submitting (the app shows them on the run page
-and in the exported report)._
+Agent times are measured (three live runs on December 17, 2026, see the AI disclosure). Founder time depends on how
+carefully they review; the app measures it on every run and shows it in the report.
 
 ## What is not claimed
 

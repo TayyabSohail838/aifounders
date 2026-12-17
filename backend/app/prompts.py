@@ -27,14 +27,22 @@ JSON format:
 Use "critical" for at most 2 assumptions."""
 
 QUERIES = HONESTY + """
-Write web search queries that would find EVIDENCE for or against each assumption:
-statistics, surveys, market reports, forum threads where real customers complain,
-pricing pages, news. Include one query per assumption that looks for evidence
-AGAINST it (e.g. "why X failed", "X market declining", "customers don't pay for X").
-Also write 2 queries that find existing competitors or alternatives.
+Write web search queries that would find EVIDENCE for or against each assumption.
+Write exactly 3 queries per assumption, in this order:
+1. BROAD DATA: the statistic or study behind the claim, at country or industry level,
+   because local data rarely exists (e.g. "WhatsApp users Pakistan percentage",
+   "patient no-show rate study text reminders").
+2. SPECIFIC: the claim in the founder's market and customer segment.
+3. AGAINST: evidence that it is false (e.g. "why X failed", "X adoption barriers",
+   "customers won't pay for X").
+Queries must be 3 to 8 keywords, like a person types into a search engine, not sentences.
+Avoid queries that only return vendors' sales pages; aim for reports, studies, news,
+surveys and forums.
+Also write 2 queries that find existing competitors or alternatives IN THE FOUNDER'S
+MARKET (include the country or city), e.g. "clinic appointment app Pakistan".
 
 JSON format:
-{"assumptions": [{"id": "A1", "queries": ["query for", "query against"]}],
+{"assumptions": [{"id": "A1", "queries": ["broad data", "specific", "against"]}],
  "competitor_queries": ["...", "..."]}"""
 
 EVIDENCE = HONESTY + """
@@ -47,8 +55,14 @@ Rules:
 - stance: "supports", "contradicts" or "neutral" toward the assumption.
 - strength: 3 = data, survey, official statistic or primary source;
   2 = credible article or expert analysis; 1 = anecdote, opinion, marketing copy.
-- Skip sources that say nothing relevant. Returning few items is fine.
-  Returning none is fine. Max 4 items. Prefer evidence that CONTRADICTS if it exists.
+- Indirect evidence counts: a national statistic, or a study from a comparable market.
+  Use it, but say in "reasoning" that it is indirect, and lower strength by one.
+- Vendor marketing claims ("our customers save 40%") are strength 1 at most.
+- Read every source carefully before deciding. A source on the same topic usually holds
+  at least partial or indirect evidence (a related statistic, a result in a nearby domain,
+  a stated limitation). Extract it as indirect rather than returning nothing.
+- Skip only sources that are truly off-topic. Returning none is fine if all are.
+  Max 4 items. Prefer evidence that CONTRADICTS if it exists.
 
 JSON format:
 {"evidence": [{"source_id": "S3", "quote": "...", "stance": "supports",
@@ -57,7 +71,9 @@ JSON format:
 COMPETITORS = HONESTY + """
 From these search results, list real existing products or companies that solve the
 same problem (direct competitors or the main alternative people use today).
-Only use names that appear in the results. Use the result's URL. Max 5.
+Put the ones active in the founder's market first. Only use names that appear in the
+results. Use the result's URL. Skip directories, blogs and "top 10" list articles
+themselves, but you may use products named in them. Max 5.
 
 JSON format:
 {"competitors": [{"name": "...", "url": "...", "what_they_do": "...",

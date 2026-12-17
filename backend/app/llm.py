@@ -122,7 +122,7 @@ async def available_models(provider: str, key: str, client: httpx.AsyncClient) -
 
 
 def _payload(provider: str, model: str, messages: list[dict], temperature: float,
-             max_tokens: int, minimal: bool) -> dict:
+             max_tokens: int, minimal: bool, reasoning: str = "low") -> dict:
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -135,9 +135,9 @@ def _payload(provider: str, model: str, messages: list[dict], temperature: float
     # Keep reasoning short: these calls are structured extraction, and speed
     # matters for a founder waiting on the screen.
     if model.startswith("openai/gpt-oss"):
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = reasoning
     elif provider == "gemini" and (model.startswith("gemini-2.5") or model.startswith("gemini-3")):
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = reasoning
     return body
 
 
@@ -168,7 +168,7 @@ class LLM:
         return self._client
 
     async def json(self, purpose: str, system: str, user: str, schema: type[T],
-                   temperature: float = 0.4, max_tokens: int = 2500) -> T:
+                   temperature: float = 0.4, max_tokens: int = 2500, reasoning: str = "low") -> T:
         if settings.llm_mode == "fake":
             from . import fake_llm
 
@@ -188,7 +188,7 @@ class LLM:
             for model in models:
                 try:
                     result = await self._call_validated(provider, model, key, messages, schema,
-                                                        temperature, max_tokens)
+                                                        temperature, max_tokens, reasoning)
                     if attempt and self.on_fallback:
                         self.on_fallback()
                     return result
@@ -204,8 +204,9 @@ class LLM:
         raise LLMError(f"All free models failed for '{purpose}': " + " | ".join(errors[-4:]))
 
     async def _call_validated(self, provider: str, model: str, key: str, messages: list[dict],
-                              schema: type[T], temperature: float, max_tokens: int) -> T:
-        text = await self._chat(provider, model, key, messages, temperature, max_tokens)
+                              schema: type[T], temperature: float, max_tokens: int,
+                              reasoning: str = "low") -> T:
+        text = await self._chat(provider, model, key, messages, temperature, max_tokens, reasoning)
         try:
             return schema.model_validate(extract_json(text))
         except (ValueError, ValidationError) as exc:
@@ -220,12 +221,12 @@ class LLM:
             return schema.model_validate(extract_json(text))
 
     async def _chat(self, provider: str, model: str, key: str, messages: list[dict],
-                    temperature: float, max_tokens: int) -> str:
+                    temperature: float, max_tokens: int, reasoning: str = "low") -> str:
         url = f"{BASE_URLS[provider]}/chat/completions"
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         minimal = False
         for _ in range(3):
-            body = _payload(provider, model, messages, temperature, max_tokens, minimal)
+            body = _payload(provider, model, messages, temperature, max_tokens, minimal, reasoning)
             async with _sem():
                 resp = await self.client.post(url, headers=headers, json=body)
             if resp.status_code in (401, 403):

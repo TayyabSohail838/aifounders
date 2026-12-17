@@ -144,7 +144,23 @@ def best_excerpt(text: str, focus: str, budget: int = 1800) -> str:
     if len(text) <= budget:
         return text
     focus_words = _tokens(focus)
-    paragraphs = [p for p in text.split("\n") if p.strip()]
+    paragraphs: list[str] = []
+    for p in text.split("\n"):
+        if not p.strip():
+            continue
+        if len(p) <= 500:
+            paragraphs.append(p)
+            continue
+        # A long paragraph (an abstract, a wall of text) is split at sentence ends,
+        # otherwise it is larger than the budget and would be dropped whole.
+        piece = ""
+        for sentence in re.split(r"(?<=[.!?])\s+", p):
+            if piece and len(piece) + len(sentence) > 450:
+                paragraphs.append(piece.strip())
+                piece = ""
+            piece += sentence[:500] + " "
+        if piece.strip():
+            paragraphs.append(piece.strip())
     chunks: list[str] = []
     current = ""
     for p in paragraphs:
@@ -179,7 +195,11 @@ def quote_in_source(quote: str, source_text: str) -> bool:
     """True if the quote really appears in the text the model was shown.
 
     Exact match after normalising, or one contiguous run covering 85% of it
-    (tolerates ellipses and small punctuation changes, not invented text)."""
+    (tolerates small punctuation changes, not invented text). A quote that skips
+    words with "…" passes only if every part of it is on the page."""
+    parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", quote) if len(_normalize(p)) >= 12]
+    if len(parts) > 1:
+        return all(quote_in_source(p, source_text) for p in parts)
     q, s = _normalize(quote), _normalize(source_text)
     if not q or len(q) < 12:
         return False
@@ -187,3 +207,50 @@ def quote_in_source(quote: str, source_text: str) -> bool:
         return True
     match = SequenceMatcher(None, s, q, autojunk=False).find_longest_match(0, len(s), 0, len(q))
     return match.size >= 0.85 * len(q)
+
+
+def relevance(text: str, focus: str) -> float:
+    """How many of the focus words a search result mentions (cheap ranking)."""
+    words = _tokens(focus)
+    return float(len(_tokens(text) & words)) if words else 0.0
+
+
+async def studies(query: str, max_results: int = 2) -> list[dict]:
+    """Research papers with abstracts from OpenAlex (free, no key).
+
+    Web search for niche markets returns mostly vendor pages; studies give the
+    statistics an assumption actually rests on. Returns [{url, title, snippet, text}].
+    Well-cited papers are preferred; duplicates (preprint + journal) are merged."""
+    if settings.llm_mode == "fake":
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get("https://api.openalex.org/works", params={
+                "search": query, "per-page": 8, "filter": "has_abstract:true,publication_year:>2009",
+                "select": "id,doi,title,publication_year,abstract_inverted_index,cited_by_count"})
+        resp.raise_for_status()
+        works = resp.json().get("results", [])
+    except Exception:
+        return []
+    out, titles = [], set()
+    for rank, w in sorted(enumerate(works), key=lambda iw: (iw[1].get("cited_by_count", 0) < 5, iw[0])):
+        title = (w.get("title") or "").strip()
+        key = title.lower()[:80]
+        if not title or key in titles:
+            continue
+        titles.add(key)
+        inv = w.get("abstract_inverted_index") or {}
+        words = sorted((p, word) for word, ps in inv.items() for p in ps)
+        abstract = " ".join(word for _, word in words)
+        if len(abstract) < 200:
+            continue
+        year, cites = w.get("publication_year"), w.get("cited_by_count", 0)
+        out.append({
+            "url": w.get("doi") or w.get("id"),
+            "title": f"{title} ({year}, cited {cites}×)",
+            "snippet": abstract[:300],
+            "text": abstract[:6000],
+        })
+        if len(out) >= max_results:
+            break
+    return out

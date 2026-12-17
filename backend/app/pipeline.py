@@ -28,7 +28,7 @@ from .schemas import (Assumption, CallUsage, Challenge, Claim, Competitor, Evide
                       Review, Run, Source, StageTiming, TestPlan, now)
 from .verdict import compute as compute_verdict
 
-MAX_SOURCES_PER_ASSUMPTION = 4
+MAX_SOURCES_PER_ASSUMPTION = 5
 _running: dict[str, asyncio.Task] = {}
 # Keys a visitor brought for a run in progress. Memory only, never saved.
 _run_keys: dict[str, Keys] = {}
@@ -237,31 +237,67 @@ async def _research(ctx: Ctx) -> None:
             run.usage.searches += 1
             return await research.search(q, 5, ctx.keys.tavily)
 
+    async def do_studies(a: Assumption) -> list[dict]:
+        async with search_sem:
+            run.usage.searches += 1
+            return await research.studies(a.queries[0], 2)
+
     all_queries = [q for a in run.assumptions for q in a.queries] + competitor_queries
-    results = await asyncio.gather(*(do_search(q) for q in all_queries))
+    results, study_lists = await asyncio.gather(
+        asyncio.gather(*(do_search(q) for q in all_queries)),
+        asyncio.gather(*(do_studies(a) for a in run.assumptions)),
+    )
     by_query = dict(zip(all_queries, results))
+    studies_by_assumption = {a.id: st for a, st in zip(run.assumptions, study_lists)}
+    n_studies = sum(len(x) for x in study_lists)
+    if n_studies:
+        ctx.log(f"Found {n_studies} research papers (OpenAlex) to check against the assumptions.")
     if not any(results):
         ctx.log("Web search returned nothing (search may be blocked). Continuing with no web evidence: "
                 "scores will stay near 'unknown'.", "warn")
 
-    # Register sources per assumption, deduplicated across the whole run.
+    # Pick sources per assumption: take results from every query in turn (so the
+    # "against" query is heard too), rank by relevance, one page per domain.
     url_to_source: dict[str, Source] = {}
     per_assumption: dict[str, list[Source]] = {}
+    pre_texts: dict[str, str] = {}  # study abstracts: no need to fetch
     for a in run.assumptions:
-        picked: list[Source] = []
-        for q in a.queries:
-            for r in by_query.get(q, []):
-                url = r["url"].split("#")[0]
-                if research.domain_of(url) in research.SKIP_DOMAINS:
+        focus = a.statement + " " + " ".join(a.queries)
+        lists = [by_query.get(q, []) for q in a.queries]
+        candidates: list[tuple[float, dict]] = []
+        seen_urls: set[str] = set()
+        for rank in range(max((len(x) for x in lists), default=0)):
+            for qi, results_q in enumerate(lists):
+                if rank >= len(results_q):
                     continue
-                src = url_to_source.get(url)
-                if src is None:
-                    src = Source(id=f"S{len(url_to_source) + 1}", url=url, title=r.get("title", "")[:200],
-                                 domain=research.domain_of(url), snippet=r.get("snippet", ""))
-                    url_to_source[url] = src
-                if src not in picked:
-                    picked.append(src)
-        per_assumption[a.id] = picked[:MAX_SOURCES_PER_ASSUMPTION]
+                r = results_q[rank]
+                url = r["url"].split("#")[0]
+                if url in seen_urls or research.domain_of(url) in research.SKIP_DOMAINS:
+                    continue
+                seen_urls.add(url)
+                score = research.relevance(r.get("title", "") + " " + r.get("snippet", ""), focus) - 0.4 * rank
+                candidates.append((score, r))
+        # Research papers first (they carry the statistics), then the best web pages.
+        studies = [(100.0, st) for st in studies_by_assumption.get(a.id, [])]
+        picked: list[Source] = []
+        domains: set[str] = set()
+        for _, r in studies + sorted(candidates, key=lambda c: -c[0]):
+            url = r["url"].split("#")[0]
+            domain = research.domain_of(url)
+            if "text" in r:
+                pre_texts[url] = r["text"]
+            elif domain in domains:
+                continue
+            domains.add(domain)
+            src = url_to_source.get(url)
+            if src is None:
+                src = Source(id=f"S{len(url_to_source) + 1}", url=url, title=r.get("title", "")[:200],
+                             domain=domain, snippet=r.get("snippet", ""))
+                url_to_source[url] = src
+            picked.append(src)
+            if len(picked) >= MAX_SOURCES_PER_ASSUMPTION:
+                break
+        per_assumption[a.id] = picked
 
     to_fetch = {s.url: s for picked in per_assumption.values() for s in picked}
     fetch_sem = asyncio.Semaphore(6)
@@ -269,6 +305,10 @@ async def _research(ctx: Ctx) -> None:
 
     async with httpx.AsyncClient() as client:
         async def do_fetch(src: Source) -> None:
+            if src.url in pre_texts:
+                src.fetched = True
+                texts[src.id] = pre_texts[src.url]
+                return
             async with fetch_sem:
                 text = await research.fetch_text(src.url, client)
             if text:
@@ -278,7 +318,7 @@ async def _research(ctx: Ctx) -> None:
 
         await asyncio.gather(*(do_fetch(s) for s in to_fetch.values()))
     run.sources = list(url_to_source.values())
-    ctx.log(f"Read {sum(1 for s in to_fetch.values() if s.fetched)} of {len(to_fetch)} pages; "
+    ctx.log(f"Read {sum(1 for s in to_fetch.values() if s.fetched)} of {len(to_fetch)} sources; "
             "extracting evidence now.")
 
     async def extract(a: Assumption) -> list[Evidence]:
@@ -289,7 +329,7 @@ async def _research(ctx: Ctx) -> None:
         blocks = []
         shown: dict[str, str] = {}
         for s in sources:
-            excerpt = research.best_excerpt(texts.get(s.id, ""), focus, 1700)
+            excerpt = research.best_excerpt(texts.get(s.id, ""), focus, 1400)
             if len(excerpt) < 60:
                 excerpt = s.snippet
             if not excerpt:
@@ -303,7 +343,7 @@ async def _research(ctx: Ctx) -> None:
                 f"{run.idea.market or 'global'}\n\nSources:\n\n" + "\n\n".join(blocks))
         try:
             out = await ctx.llm.json("evidence", prompts.EVIDENCE, user, EvidenceOut, temperature=0.1,
-                                     max_tokens=1800)
+                                     max_tokens=3000, reasoning="medium")
         except LLMError as exc:
             ctx.log(f"Could not extract evidence for {a.id}: {str(exc)[:120]}", "warn")
             return []

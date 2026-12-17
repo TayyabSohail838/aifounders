@@ -24,12 +24,31 @@ from .timesaved import report as time_report
 from .timesaved import usage_report
 
 
+_booted = False
+
+
+def _boot() -> None:
+    """Load the sample run once per process. Called lazily too, because some
+    serverless hosts skip ASGI lifespan events."""
+    global _booted
+    if _booted:
+        return
+    _booted = True
+    try:
+        ensure_demo_run()
+    except Exception as exc:  # noqa: BLE001 - the app works without the sample
+        print(f"[proofline] could not load the sample run: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    recovered = pipeline.recover_after_restart()
-    if recovered:
-        print(f"[proofline] marked {recovered} interrupted run(s) as retryable")
-    ensure_demo_run()
+    if not settings.serverless:
+        # On serverless hosts other instances may be mid-stage; their leases
+        # expire on their own, so nothing is marked as failed there.
+        recovered = pipeline.recover_after_restart()
+        if recovered:
+            print(f"[proofline] marked {recovered} interrupted run(s) as retryable")
+    _boot()
     yield
 
 
@@ -118,6 +137,8 @@ async def health(x_groq_key: str | None = Header(None), x_gemini_key: str | None
         "providers": {"groq": bool(keys.groq), "gemini": bool(keys.gemini)},
         "provider_order": settings.provider_order,
         "search": "tavily" if settings.tavily_api_key else "duckduckgo",
+        "storage": store.KIND,
+        "serverless": settings.serverless,
         "voice": bool(keys.groq) or settings.llm_mode == "fake",
         "ready": keys.any_llm() or settings.llm_mode == "fake",
         "using_own_key": keys.byok,
@@ -145,12 +166,28 @@ async def create_run(body: StartBody, request: Request, x_workspace: str | None 
 
 @app.get("/api/runs")
 async def list_runs(x_workspace: str | None = Header(None)):
+    _boot()
     return {"runs": [r.model_dump() for r in store.list_for(_workspace(x_workspace))]}
 
 
 @app.get("/api/runs/{run_id}")
 async def get_run(run_id: str):
+    _boot()
     return _view(_load(run_id))
+
+
+@app.post("/api/runs/{run_id}/advance")
+async def advance(run_id: str, x_workspace: str | None = Header(None),
+                  x_groq_key: str | None = Header(None), x_gemini_key: str | None = Header(None),
+                  x_tavily_key: str | None = Header(None)):
+    """Serverless mode: run the waiting stage inside this request and answer
+    when it is done. Elsewhere (and when nothing is waiting) it just returns
+    the run. The browser keeps polling GET meanwhile to show live progress."""
+    _load(run_id, _workspace(x_workspace), write=True)
+    run = await pipeline.advance(run_id, _keys(x_groq_key, x_gemini_key, x_tavily_key))
+    if not run:
+        raise HTTPException(404, "Run not found.")
+    return _view(run)
 
 
 @app.delete("/api/runs/{run_id}")

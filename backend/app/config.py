@@ -55,8 +55,23 @@ class Settings:
         default_factory=lambda: os.getenv("TRANSCRIBE_MODEL", "whisper-large-v3-turbo")
     )
 
+    # Serverless hosts (Vercel) stop a function once it has answered, so stages
+    # run inside the request that asks for them (POST /api/runs/{id}/advance)
+    # instead of in the background. Turned on automatically on Vercel.
+    serverless: bool = field(
+        default_factory=lambda: os.getenv("SERVERLESS", "1" if os.getenv("VERCEL") else "0").lower()
+        in ("1", "true", "yes")
+    )
+    # When set, runs are stored in Supabase Postgres instead of SQLite.
+    # Use the secret (service_role) key: it stays on the server.
+    supabase_url: str = field(default_factory=lambda: os.getenv("SUPABASE_URL", "").strip())
+    supabase_key: str = field(default_factory=lambda: os.getenv("SUPABASE_SECRET_KEY", "").strip())
+
     db_path: Path = field(
-        default_factory=lambda: Path(os.getenv("DB_PATH", str(BACKEND_DIR / "data" / "proofline.db")))
+        default_factory=lambda: Path(os.getenv(
+            "DB_PATH",
+            "/tmp/proofline.db" if os.getenv("VERCEL") else str(BACKEND_DIR / "data" / "proofline.db"),
+        ))
     )
     frontend_dist: Path = field(
         default_factory=lambda: Path(os.getenv("FRONTEND_DIST", str(ROOT_DIR / "frontend" / "dist")))

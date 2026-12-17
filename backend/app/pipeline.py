@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from . import prompts, research, store
+from .config import settings
 from .llm import LLM, Keys, LLMError
 from .outputs import (ChallengeOut, CompetitorsOut, EvidenceOut, FrameOut, PersonasR1Out,
                       PersonasR2Out, QueriesOut, ReviewOut, TestPlanOut)
@@ -92,29 +93,76 @@ def _close_checkpoint(run: Run, name: str) -> None:
         cp.seconds = round(min(cp.finished_at - cp.started_at, 45 * 60), 1)
 
 
+async def _execute(run: Run, keys: Keys, coro_factory: Callable[[Ctx], Awaitable[None]],
+                   failed_stage_hint: str) -> None:
+    ctx = Ctx(run, keys)
+    async with ctx.llm:
+        try:
+            await coro_factory(ctx)
+            run.error = None
+            run.failed_stage = None
+        except Exception as exc:  # noqa: BLE001 - surface any failure to the founder
+            run.failed_stage = run.status if run.status != "error" else failed_stage_hint
+            run.status = "error"
+            run.error = _friendly(exc)
+            run.log(run.failed_stage or "agent", run.error, "error")
+        finally:
+            store.save(run)
+
+
 def _launch(run: Run, keys: Keys, coro_factory: Callable[[Ctx], Awaitable[None]],
             failed_stage_hint: str) -> None:
+    """Single-server mode: start the stage in the background. Serverless mode:
+    do nothing here; the browser calls advance(), which runs it in-request."""
+    if settings.serverless:
+        return
     if run.id in _running and not _running[run.id].done():
         raise RuntimeError("This run is already working.")
     _run_keys[run.id] = keys
 
     async def wrapper() -> None:
-        ctx = Ctx(run, keys)
-        async with ctx.llm:
-            try:
-                await coro_factory(ctx)
-                run.error = None
-                run.failed_stage = None
-            except Exception as exc:  # noqa: BLE001 - surface any failure to the founder
-                run.failed_stage = run.status if run.status != "error" else failed_stage_hint
-                run.status = "error"
-                run.error = _friendly(exc)
-                run.log(run.failed_stage or "agent", run.error, "error")
-            finally:
-                store.save(run)
-                _run_keys.pop(run.id, None)
+        try:
+            await _execute(run, keys, coro_factory, failed_stage_hint)
+        finally:
+            _run_keys.pop(run.id, None)
 
     _running[run.id] = asyncio.create_task(wrapper())
+
+
+# Longer than the host's request limit (Vercel: 300 s), so a lease only
+# outlives its request when that request was killed, and then it expires.
+LEASE_SECONDS = 320
+
+
+def _flow_for(status: str) -> tuple[Callable[[Ctx], Awaitable[None]], str] | None:
+    if status == "framing":
+        return _frame_flow, "framing"
+    if status in ("researching", "debating", "simulating"):
+        return (lambda ctx: _analysis_flow(ctx, status)), status
+    if status == "finalizing":
+        return _finalize_flow, "finalizing"
+    return None
+
+
+async def advance(run_id: str, keys: Keys) -> Run | None:
+    """Serverless mode: run the stage the run is waiting on, inside this request.
+    The lease makes a second tab (or a double click) a no-op instead of a
+    duplicate run; a request killed mid-stage leaves a lease that expires, and
+    the next advance() redoes that stage."""
+    run = store.get(run_id)
+    if not run or not settings.serverless:
+        return run
+    flow = _flow_for(run.status)
+    if not flow or not store.claim(run.id, LEASE_SECONDS):
+        return run
+    try:
+        run = store.get(run_id) or run  # re-read: another request may have moved it on
+        flow = _flow_for(run.status)
+        if flow:
+            await _execute(run, keys, *flow)
+    finally:
+        store.release(run.id)
+    return run
 
 
 def _friendly(exc: Exception) -> str:
@@ -128,6 +176,8 @@ def _friendly(exc: Exception) -> str:
 
 
 def is_busy(run_id: str) -> bool:
+    if settings.serverless:
+        return store.leased(run_id)
     task = _running.get(run_id)
     return bool(task and not task.done())
 

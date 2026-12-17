@@ -76,15 +76,32 @@ run through the API).
 
 ## Deploy for free
 
-The [Dockerfile](Dockerfile) builds one container (backend + built frontend).
+### Vercel + Supabase (the hosted demo)
+
+Vercel serves the built frontend and runs the backend as one Python function
+([api/index.py](api/index.py), [vercel.json](vercel.json)). Runs are stored in Supabase Postgres.
+
+1. **Supabase:** create a free project. Open SQL Editor and run [supabase/schema.sql](supabase/schema.sql).
+   From Project Settings → API keys, copy the project URL and the **secret** (service_role) key.
+2. **Vercel:** Add New → Project → import this repo. Leave the framework as "Other"; `vercel.json` sets the build.
+3. Add environment variables: `GROQ_API_KEY`, `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`. Deploy.
+
+How it works without background jobs: serverless functions stop once they answer, so each stage runs *inside* a request.
+The browser calls `POST /api/runs/{id}/advance` and polls `GET /api/runs/{id}` at the same time to show progress
+(every log line is saved to Supabase as it happens). A lease column makes sure only one request works on a run; if
+the host cuts a request off, the lease expires and the stage is run again. The longest stage takes about 80 s; the
+function limit is 300 s.
+
+### One container (Hugging Face Spaces, Render)
+
+The [Dockerfile](Dockerfile) builds one container (backend + built frontend). Stages run in the background and runs
+are stored in SQLite (or in Supabase, if those two variables are set).
 
 - **Hugging Face Spaces:** New Space → Docker → push this repo → add `GROQ_API_KEY` and `GEMINI_API_KEY` as Space secrets.
   Port 7860 is already set.
-- **Render:** New Web Service → this repo → Docker → add the same environment variables. The free plan sleeps when idle,
-  so the first request takes about a minute.
+- **Render:** New Web Service → this repo → Docker → add the same environment variables.
 
-Runs are stored in SQLite. On free hosts the disk may reset on restart; the sample check is reloaded from
-[backend/demo/sample_run.json](backend/demo) every start.
+On free hosts the disk may reset on restart; the sample check is reloaded from [backend/demo](backend/demo) every start.
 
 ## Repository
 

@@ -86,6 +86,7 @@ export const api = {
   review: (id: string, body: unknown) => call<RunView>('POST', `/api/runs/${id}/review`, body),
   decide: (id: string, body: unknown) => call<RunView>('POST', `/api/runs/${id}/decision`, body),
   retry: (id: string) => call<RunView>('POST', `/api/runs/${id}/retry`),
+  advance: (id: string) => call<RunView>('POST', `/api/runs/${id}/advance`),
   remove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/runs/${id}`),
   stats: () =>
     call<{ decided_runs: number; total_saved_minutes: number; avg_saved_minutes: number; avg_spent_minutes: number }>(

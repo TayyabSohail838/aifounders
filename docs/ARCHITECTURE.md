@@ -25,7 +25,7 @@ flowchart TD
     LLM -->|1st| G[Groq free tier<br/>GPT-OSS 120B · Qwen 3.8 27B · GPT-OSS 20B]
     LLM -->|fallback| GM[Google AI Studio free tier<br/>Gemini 2.5 Flash / Flash-Lite]
     UI -->|voice| W[Groq Whisper<br/>speech to text]
-    Agent --> DB[(SQLite<br/>one JSON document per run)]
+    Agent --> DB[(Supabase Postgres or SQLite<br/>one JSON document per run)]
     H3 --> R[Report<br/>Markdown · PDF · time saved · tokens]
 ```
 
@@ -68,6 +68,7 @@ results, and computes the verdict.
 | Page unreadable, huge, PDF, private IP | Skipped (size cap, content-type check, SSRF guard); the search snippet is used instead |
 | Invented quote | Flagged on screen, down-weighted to 40% |
 | Server restart mid-run | Interrupted runs are marked retryable at startup |
+| Serverless host cuts a request off | A lease in the database expires and the browser asks again; the stage is redone, never run twice at once |
 | A stage fails | Founder sees the error in plain words and a Retry button that resumes from that stage |
 | Shared quota abuse | Per-IP hourly limits; visitors can bring their own free key (kept in their browser only) |
 

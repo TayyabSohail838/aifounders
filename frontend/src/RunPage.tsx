@@ -56,6 +56,31 @@ export default function RunPage({ id, health }: { id: string; health: Health | n
     }
   }, [working, load, status])
 
+  // On serverless hosts the server can't work in the background, so the page
+  // asks it to run the waiting stage; polling above shows progress meanwhile.
+  // Elsewhere this returns at once. At most 3 tries per stage, so a stage the
+  // host keeps cutting off can't loop forever.
+  const advancing = useRef(false)
+  const tries = useRef<Record<string, number>>({})
+  const owner = !!view && !view.run.demo && view.run.workspace === workspaceId()
+  const waiting = !!view && owner && !view.busy && BUSY.includes(view.run.status)
+  useEffect(() => {
+    if (!waiting || !status || advancing.current) return
+    const key = `${id}:${status}`
+    if ((tries.current[key] ?? 0) >= 3) return
+    tries.current[key] = (tries.current[key] ?? 0) + 1
+    advancing.current = true
+    api
+      .advance(id)
+      .then((v) => setView(v))
+      .catch(() => {
+        /* polling keeps going; the next poll decides whether to try again */
+      })
+      .finally(() => {
+        advancing.current = false
+      })
+  }, [waiting, status, id, view])
+
   if (error && !view) {
     return (
       <div className="home">

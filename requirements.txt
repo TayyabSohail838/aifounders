@@ -1,0 +1,8 @@
+# Python packages for the Vercel function (api/index.py).
+# Same versions as backend/uv.lock; uvicorn is not needed there.
+fastapi==0.168.1
+httpx==0.29.0
+pydantic==2.14.4
+ddgs==9.16.1
+beautifulsoup4==4.15.0
+python-multipart==0.0.34
